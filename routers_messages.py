@@ -262,15 +262,6 @@ def send_message(conv_id):
         msg = models.Message(conversation_id=conv_id, sender_id=g.current_user.id, content=content)
         db.add(msg)
 
-        notif = models.Notification(
-            user_id=other_id,
-            type="reply",
-            title="New message",
-            body=f"{g.current_user.full_name}: \"{content[:80]}\"",
-            link=f"/inbox/{conv_id}",
-            actor_id=g.current_user.id,
-        )
-        db.add(notif)
 
         db.commit()
         db.refresh(msg)
@@ -312,15 +303,6 @@ def send_message_image(conv_id):
         msg = models.Message(conversation_id=conv_id, sender_id=g.current_user.id, content="", image_url=image_url)
         db.add(msg)
 
-        notif = models.Notification(
-            user_id=other_id,
-            type="reply",
-            title="New message",
-            body=f"{g.current_user.full_name} sent a photo",
-            link=f"/inbox/{conv_id}",
-            actor_id=g.current_user.id,
-        )
-        db.add(notif)
 
         db.commit()
         db.refresh(msg)

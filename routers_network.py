@@ -104,7 +104,8 @@ def follow_user(user_id):
 
     follow = models.Follow(follower_id=me.id, followed_id=user_id)
     db.add(follow)
-    db.add(models.Notification(user_id=user_id, type="system", title="New follower", body=f"{me.full_name} started following you", link=f"/u/{me.username}", actor_id=me.id))
+    if not db.query(models.Notification).filter(models.Notification.user_id == user_id, models.Notification.actor_id == me.id, models.Notification.title == "New follower").first():
+        db.add(models.Notification(user_id=user_id, type="system", title="New follower", body=f"{me.full_name} started following you", link=f"/u/{me.username}", actor_id=me.id))
     db.commit()
     return jsonify({"success": True, "following": True})
 
@@ -406,6 +407,21 @@ def like_post(post_id):
     )
     if not existing:
         db.add(models.PostLike(post_id=post_id, user_id=me.id))
+        if post.author_id != me.id:
+            snippet = (post.content or "")[:60]
+            like_body = f'{me.full_name} liked your post: "{snippet}"'
+            already = (
+                db.query(models.Notification)
+                .filter(
+                    models.Notification.user_id == post.author_id,
+                    models.Notification.actor_id == me.id,
+                    models.Notification.title == "New like",
+                    models.Notification.body == like_body,
+                )
+                .first()
+            )
+            if not already:
+                db.add(models.Notification(user_id=post.author_id, type="reply", title="New like", body=like_body, link="/feed", actor_id=me.id))
         db.commit()
 
     like_count = db.query(models.PostLike).filter(models.PostLike.post_id == post_id).count()

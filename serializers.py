@@ -127,8 +127,10 @@ def notification_to_dict(n, actor=None):
         "link": n.link,
         "created_at": n.created_at.isoformat() if n.created_at else None,
         "actor": {
+            "id": actor.id,
             "username": actor.username,
             "full_name": actor.full_name,
             "avatar": actor.avatar,
+            "verified": is_badge_verified(actor),
         } if actor else None,
     }
