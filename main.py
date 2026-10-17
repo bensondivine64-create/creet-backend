@@ -15,6 +15,7 @@ from routers_settings import settings_bp
 from routers_connections import connections_bp
 from routers_payments import payments_bp
 from routers_support import support_bp
+from routers_feedback import feedback_bp
 from routers_ads import ads_bp
 from routers_blocks import blocks_bp
 from routers_network import network_bp
@@ -38,6 +39,7 @@ app.register_blueprint(settings_bp)
 app.register_blueprint(connections_bp)
 app.register_blueprint(payments_bp)
 app.register_blueprint(support_bp)
+app.register_blueprint(feedback_bp)
 app.register_blueprint(ads_bp)
 app.register_blueprint(blocks_bp)
 app.register_blueprint(network_bp)
