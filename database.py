@@ -15,7 +15,15 @@ elif DATABASE_URL.startswith("mysql"):
 else:
     connect_args = {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True, pool_recycle=280, pool_size=8, max_overflow=4, pool_timeout=20)
+if DATABASE_URL.startswith(("postgres://", "postgresql://")):
+    import ssl
+    DATABASE_URL = "postgresql+pg8000://" + DATABASE_URL.split("://", 1)[1]
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # encrypted, certificate not verified
+    connect_args = {"ssl_context": ctx}
+
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True, pool_recycle=280, pool_size=5, max_overflow=3, pool_timeout=20)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
