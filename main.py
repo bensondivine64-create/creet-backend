@@ -25,7 +25,24 @@ from jobs import start_job_scheduler
 Base.metadata.create_all(bind=engine)
 
 app = Flask(__name__)
-CORS(app, origins=["http://localhost:3000", "http://localhost:3001", "https://creet.name.ng"], supports_credentials=True)
+
+
+@app.after_request
+def shrink_response(resp):
+    # send data compressed so it loads faster on slow networks
+    import gzip
+    from flask import request
+    if (resp.status_code == 200 and resp.mimetype == "application/json" and not resp.direct_passthrough
+            and "gzip" in request.headers.get("Accept-Encoding", "") and "Content-Encoding" not in resp.headers):
+        body = resp.get_data()
+        if len(body) > 800:
+            resp.set_data(gzip.compress(body, 5))
+            resp.headers["Content-Encoding"] = "gzip"
+            resp.headers.add("Vary", "Accept-Encoding")
+    return resp
+
+
+CORS(app, origins=["http://localhost:3000", "http://localhost:3001", "https://creet.name.ng"], supports_credentials=True, max_age=86400)
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(listings_bp)
