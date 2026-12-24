@@ -530,3 +530,19 @@ def get_user_posts(username):
         return jsonify({"posts": _serialize_posts(db, rows, {author.id: author}, None)})
     finally:
         db.close()
+
+
+@network_bp.get("/posts/search")
+@require_auth
+def search_posts():
+    db = g.db
+    me_id = g.current_user.id
+    q = (request.args.get("q") or "").strip()[:60]
+    if len(q) < 2:
+        return jsonify({"posts": []})
+    rows = (db.query(models.Post).filter(models.Post.content.ilike(f"%{q}%"))
+            .order_by(models.Post.created_at.desc()).limit(40).all())
+    rows = [p for p in rows if not is_blocked_either_way(db, me_id, p.author_id)][:15]
+    ids = {p.author_id for p in rows}
+    authors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+    return jsonify({"posts": _serialize_posts(db, rows, authors, me_id)})
