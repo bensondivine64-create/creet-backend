@@ -43,6 +43,8 @@ app.register_blueprint(feedback_bp)
 app.register_blueprint(ads_bp)
 app.register_blueprint(blocks_bp)
 app.register_blueprint(network_bp)
+from routers_branding import branding_bp
+app.register_blueprint(branding_bp)
 
 
 @app.get("/api/health")
