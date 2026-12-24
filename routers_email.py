@@ -44,7 +44,7 @@ def _recipients(db, role):
     query = db.query(models.User).filter(
         models.User.account_status == "active",
         models.User.is_verified == True,  # noqa: E712
-        models.User.notify_announcements == True,  # noqa: E712
+        models.User.notify_announcements.isnot(False),  # never chosen counts as on
     )
     if role in {"buyer", "freelancer", "vendor"}:
         query = query.filter(models.User.role == role)
@@ -126,6 +126,11 @@ def overview():
     return jsonify({
         "left_today": _left_today(db),
         "sending": _sending.locked(),
+        "reach": {
+            "all": db.query(models.User).count(),
+            "unverified": db.query(models.User).filter(models.User.is_verified.isnot(True)).count(),
+            "off": db.query(models.User).filter(models.User.notify_announcements.is_(False)).count(),
+        },
         "audience": {r: _recipients(db, r).count() for r in ["", "buyer", "freelancer", "vendor"]},
         "history": [{
             "id": c.id,

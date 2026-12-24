@@ -144,7 +144,13 @@ def get_chat(conv_id):
         "username": other.username, "full_name": other.full_name, "avatar": other.avatar,
         "verified": is_badge_verified(other), **presence_for(other),
     } if other else None
-    return jsonify({"messages": [_chat_dict(m, by_id, users) for m in rows], "participant": participant})
+    other_read = conv.user_b_last_read if conv.user_a_id == me else conv.user_a_last_read
+    messages = []
+    for m in rows:
+        d = _chat_dict(m, by_id, users)
+        d["read"] = bool(other_read and m.created_at and m.created_at.replace(tzinfo=None) <= other_read.replace(tzinfo=None))
+        messages.append(d)
+    return jsonify({"messages": messages, "participant": participant})
 
 
 @chat_bp.post("/<int:conv_id>")
