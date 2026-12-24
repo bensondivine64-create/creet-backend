@@ -67,8 +67,9 @@ def _get_or_create_conversation(db, user):
     return convo
 
 
-def _save_message(db, conversation_id, sender_type, content):
-    msg = models.SupportMessage(conversation_id=conversation_id, sender_type=sender_type, content=content)
+def _save_message(db, conversation_id, sender_type, content, reply_to=None):
+    msg = models.SupportMessage(conversation_id=conversation_id, sender_type=sender_type, content=content,
+                                reply_to_id=reply_to if isinstance(reply_to, int) else None)
     db.add(msg)
     db.commit()
     return msg
@@ -178,7 +179,7 @@ def send_message():
         return jsonify({"detail": "Message is required"}), 422
 
     convo = _get_or_create_conversation(db, user)
-    _save_message(db, convo.id, "user", text)
+    _save_message(db, convo.id, "user", text, data.get("reply_to"))
 
     # Human has already taken over — no AI involvement, just store the message
     # for the agent to see. Frontend should show "waiting for agent".

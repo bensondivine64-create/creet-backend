@@ -193,6 +193,10 @@ class Conversation(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    audio_url = Column(String(500), nullable=True)
+    audio_seconds = Column(Integer, nullable=True)
+    audio_peaks = Column(String(400), nullable=True)
+    reply_to_id = Column(Integer, nullable=True)
 
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False)
@@ -258,13 +262,18 @@ class SupportConversation(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    status = Column(String(20), default="ai")  # ai | human | resolved
+    status = Column(String(40), default="ai")  # ai | human | resolved
     unresolved_count = Column(Integer, default=0)
     created_at = Column(DateTime, server_default=func.now())
 
 
 class SupportMessage(Base):
     __tablename__ = "support_messages"
+    audio_url = Column(String(500), nullable=True)
+    audio_seconds = Column(Integer, nullable=True)
+    audio_peaks = Column(String(400), nullable=True)
+    reply_to_id = Column(Integer, nullable=True)
+    image_url = Column(String(500), nullable=True)
 
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("support_conversations.id"), nullable=False)
