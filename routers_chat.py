@@ -273,3 +273,28 @@ def admin_end(ticket_id):
         return jsonify({"detail": "Ticket not found"}), 404
     _end(convo, "Support closed this chat. CREET AI is here if you need more help.")
     return jsonify({"success": True})
+
+
+# ---------- message anyone from their profile ----------
+@chat_bp.route("/start", methods=["POST"])
+@require_auth
+def start_chat():
+    username = str((request.get_json(silent=True) or {}).get("username") or "").strip()
+    other = g.db.query(models.User).filter(models.User.username == username).first()
+    if not other:
+        return jsonify({"detail": "User not found"}), 404
+    me = g.current_user.id
+    if other.id == me:
+        return jsonify({"detail": "You cannot message yourself"}), 400
+    if is_blocked_either_way(g.db, me, other.id):
+        return jsonify({"detail": "You cannot message this user"}), 403
+    C = models.Conversation
+    conv = (g.db.query(C)
+            .filter(((C.user_a_id == me) & (C.user_b_id == other.id)) |
+                    ((C.user_a_id == other.id) & (C.user_b_id == me)))
+            .order_by(C.listing_id.isnot(None), C.id).first())
+    if not conv:
+        conv = C(user_a_id=me, user_b_id=other.id)
+        g.db.add(conv)
+        g.db.commit()
+    return jsonify({"conversation_id": conv.id})

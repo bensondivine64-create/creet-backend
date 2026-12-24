@@ -38,6 +38,8 @@ CATEGORY_LABELS = {
 
 def _detect_immediate_category(text):
     lowered = text.lower()
+    if not any(w in lowered.replace("'", " ").split() for w in ("i", "my", "me", "someone")):
+        return None
     for category, phrases in IMMEDIATE_ESCALATION_PHRASES.items():
         for phrase in phrases:
             if phrase in lowered:
@@ -191,6 +193,10 @@ def send_message():
         })
 
     # We previously asked "do you want human help?" — interpret this reply as yes/no.
+    if convo.status == "awaiting_escalation_confirm" and text.lower().strip(" !.") not in ("yes", "yeah", "yes please", "sure", "ok", "okay"):
+        convo.status = "ai"
+        db.commit()
+
     if convo.status == "awaiting_escalation_confirm":
         if any(w in text.lower() for w in ["yes", "yeah", "sure", "please", "human", "agent"]):
             ticket = _create_ticket(db, user, convo, convo_pending_category(db, convo), "Escalated by user", text)
@@ -235,7 +241,7 @@ def send_message():
     GREETING_WORDS = {"hi", "hello", "hey", "yo", "sup", "good morning", "good afternoon",
                        "good evening", "thanks", "thank you", "ok", "okay"}
     if text.lower().strip(" !.") in GREETING_WORDS:
-        reply = "Hi! I'm CREET Support — what can I help you with today?"
+        reply = "Hi! Ask me anything."
         convo.unresolved_count = 0
         db.commit()
         _save_message(db, convo.id, "ai", reply)
@@ -249,29 +255,8 @@ def send_message():
 
     ai_reply, confident = ask_support_ai(text, kb_context, history_text)
 
-    if not confident or not ai_reply:
-        convo.unresolved_count = (convo.unresolved_count or 0) + 1
-        db.commit()
-
-        if convo.unresolved_count >= 3:
-            ticket = _create_ticket(db, user, convo, "technical", text[:100], text)
-            convo.status = "human"
-            db.commit()
-            reply = (
-                "We've tried a few things without resolving this — I've created a support "
-                "ticket and connected you to human support. Someone will respond here shortly."
-            )
-            _save_message(db, convo.id, "system", reply)
-            return jsonify({"conversation_id": convo.id, "status": "human", "reply": reply, "ticket_id": ticket.id})
-
-        convo.status = "awaiting_escalation_confirm"
-        db.commit()
-        reply = (
-            "I don't have enough information to answer that confidently, and I don't want "
-            "to guess. Would you like me to connect you with human CREET support?"
-        )
-        _save_message(db, convo.id, "ai", reply)
-        return jsonify({"conversation_id": convo.id, "status": "awaiting_escalation_confirm", "reply": reply})
+    if not confident or not ai_reply:  # AI_UPGRADE
+        ai_reply = "Sorry, I couldn't get an answer just now. Please send that again."
 
     convo.unresolved_count = 0
     db.commit()
