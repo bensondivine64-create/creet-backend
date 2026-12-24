@@ -48,7 +48,6 @@ def _send_now(to: str, subject: str, body: str, html: str = None):
         print(f"\n[DEV EMAIL] To: {to}\nSubject: {subject}\n{body}\n")
         return
     payload = {"from": RESEND_FROM_EMAIL, "to": [to], "subject": subject, "text": body}
-    html = _with_logo(body, html)
     if html:
         payload["html"] = html
     try:

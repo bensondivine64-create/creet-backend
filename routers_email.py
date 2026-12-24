@@ -62,7 +62,7 @@ def _deliver(to, subject, message):
     footer = "You get this because you have a CREET account. Turn these off in Settings > Notifications."
     text = f"{message}\n\n--\n{footer}"
     payload = {"from": RESEND_FROM_EMAIL, "to": [to], "subject": subject, "text": text}
-    html = _with_logo(text, None)
+    html = None
     if html:
         payload["html"] = html
     try:
