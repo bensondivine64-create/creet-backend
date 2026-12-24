@@ -1,3 +1,4 @@
+from sqlalchemy import func
 import os
 import secrets
 from datetime import datetime, timedelta, date
@@ -83,7 +84,7 @@ def signup():
 
     db = SessionLocal()
     try:
-        if db.query(models.User).filter(models.User.email == email).first():
+        if db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first():
             return jsonify({"detail": "An account already uses this email"}), 409
         if db.query(models.User).filter(models.User.username == username).first():
             return jsonify({"detail": "That username is taken"}), 409
@@ -135,7 +136,7 @@ def login():
 
     db = SessionLocal()
     try:
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         if not user:
             return jsonify({"detail": "Incorrect email or password"}), 401
 
@@ -186,7 +187,7 @@ def google_login():
 
     db = SessionLocal()
     try:
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         is_new_user = False
 
         if not user:
@@ -273,7 +274,7 @@ def verify_otp():
         otp = (
             db.query(models.OtpCode)
             .filter(
-                models.OtpCode.email == email,
+                func.lower(models.OtpCode.email) == str(email or "").strip().lower(),
                 models.OtpCode.code == code,
                 models.OtpCode.purpose == "verify",
                 models.OtpCode.used == False,  # noqa: E712
@@ -284,7 +285,7 @@ def verify_otp():
         if not otp:
             return jsonify({"detail": "Invalid or expired code"}), 400
 
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         if not user:
             return jsonify({"detail": "Account not found"}), 404
 
@@ -328,7 +329,7 @@ def forgot_password():
 
     db = SessionLocal()
     try:
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         if user:
             code = generate_otp()
             otp = models.OtpCode(
@@ -360,7 +361,7 @@ def reset_password():
         otp = (
             db.query(models.OtpCode)
             .filter(
-                models.OtpCode.email == email,
+                func.lower(models.OtpCode.email) == str(email or "").strip().lower(),
                 models.OtpCode.code == code,
                 models.OtpCode.purpose == "reset",
                 models.OtpCode.used == False,  # noqa: E712
@@ -371,7 +372,7 @@ def reset_password():
         if not otp:
             return jsonify({"detail": "Invalid or expired code"}), 400
 
-        user = db.query(models.User).filter(models.User.email == email).first()
+        user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         if not user:
             return jsonify({"detail": "Account not found"}), 404
 
