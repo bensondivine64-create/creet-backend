@@ -2,6 +2,7 @@ import os
 from flask import Blueprint, request, jsonify, g, send_from_directory
 
 import models
+from feed_categories import post_in_category
 from file_storage import save_upload, uploads_dir
 from sqlalchemy import func
 from database import SessionLocal
@@ -261,6 +262,8 @@ def delete_post(post_id):
     if post.author_id != me.id:
         return jsonify({"detail": "You don't own this post"}), 403
 
+    db.query(models.PostLike).filter(models.PostLike.post_id == post.id).delete(synchronize_session=False)
+    db.query(models.PostComment).filter(models.PostComment.post_id == post.id).delete(synchronize_session=False)
     db.delete(post)
     db.commit()
     return jsonify({"success": True})
@@ -281,7 +284,8 @@ def get_network_feed():
     }
 
     total = db.query(func.count(models.Post.id)).scalar() or 0
-    candidates = db.query(models.Post).order_by(models.Post.created_at.desc()).limit(300).all()
+    category = request.args.get("category")
+    candidates = db.query(models.Post).order_by(models.Post.created_at.desc()).limit(2000 if category else 300).all()
     author_ids = {p.author_id for p in candidates}
     authors = {
         u.id: u for u in db.query(models.User).filter(models.User.id.in_(author_ids)).all()
@@ -301,7 +305,11 @@ def get_network_feed():
             return (1, post.created_at)
         return (0, post.created_at)
 
-    scored = sorted(candidates, key=score, reverse=True)
+    if category:
+        scored = [p for p in candidates if post_in_category(p, authors.get(p.author_id), category)]
+        total = len(scored)
+    else:
+        scored = sorted(candidates, key=score, reverse=True)
     page = scored[offset:offset + limit]
     return jsonify({"posts": _serialize_posts(db, page, authors, me_id), "total": total})
 
