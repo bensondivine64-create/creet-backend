@@ -39,16 +39,23 @@ def ready(db):
     _ready = True
 
 
+def view_counts(db, ids):
+    """People who saw each post. Anyone who liked or commented has seen it."""
+    if not ids:
+        return {}
+    seen = db.query(PostView.post_id.label("p"), PostView.user_id.label("u")).filter(PostView.post_id.in_(ids))
+    liked = db.query(models.PostLike.post_id, models.PostLike.user_id).filter(models.PostLike.post_id.in_(ids))
+    commented = db.query(models.PostComment.post_id, models.PostComment.author_id).filter(models.PostComment.post_id.in_(ids))
+    people = seen.union(liked, commented).subquery()
+    return dict(db.query(people.c.p, func.count()).group_by(people.c.p).all())
+
+
 def add_views(db, posts):
     for p in posts:
         p["view_count"] = 0
     try:
         ready(db)
-        counts = dict(
-            db.query(PostView.post_id, func.count(PostView.user_id))
-            .filter(PostView.post_id.in_([p["id"] for p in posts]))
-            .group_by(PostView.post_id).all()
-        )
+        counts = view_counts(db, [p["id"] for p in posts])
         for p in posts:
             p["view_count"] = counts.get(p["id"], 0)
     except Exception as e:  # never break the feed because of view counts
@@ -73,11 +80,7 @@ def record_views():
             db.commit()
         except Exception:  # the same view arrived twice
             db.rollback()
-    counts = dict(
-        db.query(PostView.post_id, func.count(PostView.user_id))
-        .filter(PostView.post_id.in_(ids)).group_by(PostView.post_id).all()
-    ) if ids else {}
-    return jsonify({"success": True, "views": counts})
+    return jsonify({"success": True, "views": view_counts(db, list(ids))})
 
 
 @network_bp.get("/posts/<int:post_id>")
