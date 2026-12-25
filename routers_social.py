@@ -40,14 +40,13 @@ def ready(db):
 
 
 def view_counts(db, ids):
-    """People who saw each post. Anyone who liked or commented has seen it."""
+    """Real views only: the people whose screen actually showed the post."""
     if not ids:
         return {}
-    seen = db.query(PostView.post_id.label("p"), PostView.user_id.label("u")).filter(PostView.post_id.in_(ids))
-    liked = db.query(models.PostLike.post_id, models.PostLike.user_id).filter(models.PostLike.post_id.in_(ids))
-    commented = db.query(models.PostComment.post_id, models.PostComment.author_id).filter(models.PostComment.post_id.in_(ids))
-    people = seen.union(liked, commented).subquery()
-    return dict(db.query(people.c.p, func.count()).group_by(people.c.p).all())
+    return dict(
+        db.query(PostView.post_id, func.count(PostView.user_id))
+        .filter(PostView.post_id.in_(ids)).group_by(PostView.post_id).all()
+    )
 
 
 def add_views(db, posts):
