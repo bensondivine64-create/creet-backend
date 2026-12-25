@@ -2,6 +2,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 
 import models
+import support_queue
 from auth import require_auth
 from support_ai import ask_support_ai
 
@@ -120,10 +121,6 @@ def _build_kb_context(articles):
 
 def _create_ticket(db, user, conversation, category, subject, original_message):
     history = _conversation_history_text(db, conversation.id, limit=20)
-    summary, _ = ask_support_ai(
-        f"Summarize this support conversation in 1-2 sentences for a human agent:\n{history}",
-        "N/A", ""
-    )
     ticket = models.SupportTicket(
         user_id=user.id,
         conversation_id=conversation.id,
@@ -131,7 +128,7 @@ def _create_ticket(db, user, conversation, category, subject, original_message):
         subject=subject[:255],
         status="open",
         priority="high" if category in ("security", "moderation") else "normal",
-        ai_summary=summary or original_message[:500],
+        ai_summary=original_message[:500],
         troubleshooting_attempted=history,
     )
     db.add(ticket)
@@ -371,17 +368,21 @@ def list_tickets():
     if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
+    support_queue.heartbeat(g.current_user.id)
+    support_queue.dispatch(db)
     status_filter = request.args.get("status")
     query = db.query(models.SupportTicket)
     if status_filter:
         query = query.filter(models.SupportTicket.status == status_filter)
-    tickets = query.order_by(models.SupportTicket.created_at.desc()).all()
+    tickets = query.order_by(models.SupportTicket.created_at.desc()).limit(200).all()
 
+    ids = {t.user_id for t in tickets} | {t.assigned_agent_id for t in tickets if t.assigned_agent_id}
+    people = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
     results = []
     for t in tickets:
-        user = db.query(models.User).filter(models.User.id == t.user_id).first()
-        agent = db.query(models.User).filter(models.User.id == t.assigned_agent_id).first() if t.assigned_agent_id else None
-        results.append(_ticket_to_dict(t, user, agent))
+        row = _ticket_to_dict(t, people.get(t.user_id), people.get(t.assigned_agent_id))
+        row["mine"] = t.assigned_agent_id == g.current_user.id
+        results.append(row)
     return jsonify({"tickets": results})
 
 
@@ -452,6 +453,9 @@ def agent_reply(ticket_id):
     if not content:
         return jsonify({"detail": "content is required"}), 422
 
+    holder = support_queue.claim(db, t, g.current_user)
+    if holder:
+        return jsonify({"detail": f"{holder} is handling this chat"}), 409
     _save_message(db, t.conversation_id, "agent", content)
 
     convo = db.query(models.SupportConversation).filter(models.SupportConversation.id == t.conversation_id).first()

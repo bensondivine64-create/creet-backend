@@ -84,28 +84,34 @@ def signup():
 
     db = SessionLocal()
     try:
-        if db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first():
+        existing = db.query(models.User).filter(func.lower(models.User.email) == email).first()
+        # An unfinished signup (same email and password, never verified) just gets a new code.
+        retry = bool(existing and not existing.email_confirmed and verify_password(password, existing.password_hash))
+        if existing and not retry:
             return jsonify({"detail": "An account already uses this email"}), 409
-        if db.query(models.User).filter(models.User.username == username).first():
+        if not retry and db.query(models.User).filter(models.User.username == username).first():
             return jsonify({"detail": "That username is taken"}), 409
 
         is_admin = is_primary_admin_email(email)
 
-        user = models.User(
-            username=username,
-            email=email,
-            password_hash=hash_password(password),
-            full_name=full_name,
-            role=role,
-            phone_number=phone_number,
-            referral_source=referral_source or None,
-            date_of_birth=parsed_dob,
-            is_admin=is_admin,
-            email_confirmed=is_admin,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
+        if retry:
+            user = existing
+        else:
+            user = models.User(
+                username=username,
+                email=email,
+                password_hash=hash_password(password),
+                full_name=full_name,
+                role=role,
+                phone_number=phone_number,
+                referral_source=referral_source or None,
+                date_of_birth=parsed_dob,
+                is_admin=is_admin,
+                email_confirmed=is_admin,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
 
         if not is_admin:
             code = generate_otp()

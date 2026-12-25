@@ -26,8 +26,10 @@ def get_notifications():
             .count()
         )
         notif_list = []
+        ids = {n.actor_id for n in rows if n.actor_id}
+        actors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
         for n in rows:
-            actor = db.query(models.User).filter(models.User.id == n.actor_id).first() if n.actor_id else None
+            actor = actors.get(n.actor_id)
             notif_list.append(notification_to_dict(n, actor))
         return jsonify({
             "notifications": notif_list,

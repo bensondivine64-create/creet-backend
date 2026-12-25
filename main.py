@@ -42,7 +42,7 @@ def shrink_response(resp):
     return resp
 
 
-CORS(app, origins=["http://localhost:3000", "http://localhost:3001", "https://creet.name.ng"], supports_credentials=True, max_age=86400)
+CORS(app, origins=["http://localhost:3000", "http://localhost:3001", "https://creet.name.ng", "https://www.creet.name.ng"], supports_credentials=True, max_age=86400)
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(listings_bp)
@@ -77,6 +77,10 @@ import os
 if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
     start_welcome_email_scheduler()
     start_job_scheduler()
+    from keep_awake import start_keep_awake
+    start_keep_awake()
+    from speed_indexes import start_speed_indexes
+    start_speed_indexes()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8000, debug=True)

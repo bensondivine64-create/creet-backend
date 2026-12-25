@@ -1,7 +1,10 @@
+import time
+
 import requests
 from flask import request
 
 _ip_country_cache = {}
+_failed_until = {}
 
 COUNTRY_CURRENCY = {
     "Nigeria": "NGN",
@@ -29,14 +32,20 @@ def get_country_for_ip(ip):
         return None
     if ip in _ip_country_cache:
         return _ip_country_cache[ip]
+    # a failed lookup is not repeated for 10 minutes, so it cannot slow every page
+    if time.time() < _failed_until.get(ip, 0):
+        return None
     try:
-        resp = requests.get(f"https://ipapi.co/{ip}/json/", timeout=3)
+        resp = requests.get(f"https://ipapi.co/{ip}/json/", timeout=1.5)
         data = resp.json()
         country = data.get("country_name")
         if country:
             _ip_country_cache[ip] = country
+        else:
+            _failed_until[ip] = time.time() + 600
         return country
     except Exception:
+        _failed_until[ip] = time.time() + 600
         return None
 
 

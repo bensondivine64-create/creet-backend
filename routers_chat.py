@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify, g
 from sqlalchemy import text
 
 import models
+import support_queue
 from auth import require_auth
 from cloud_storage import upload_image
 from database import engine
@@ -203,7 +204,16 @@ def get_support():
     convo = _get_or_create_conversation(g.db, g.current_user)
     ticket = (g.db.query(models.SupportTicket).filter(models.SupportTicket.conversation_id == convo.id)
               .order_by(models.SupportTicket.id.desc()).first())
+    agent, place = None, None
+    if convo.status == "human" and ticket and ticket.status != "resolved":
+        support_queue.dispatch(g.db)
+        if ticket.assigned_agent_id:
+            holder = g.db.query(models.User).filter(models.User.id == ticket.assigned_agent_id).first()
+            agent = support_queue.first_name(holder)
+        else:
+            place = support_queue.position(g.db, ticket)
     return jsonify({"status": convo.status, "messages": _support_messages(convo.id),
+                    "agent": agent, "queue_position": place,
                     "ticket_id": ticket.id if ticket and ticket.status != "resolved" else None})
 
 
@@ -253,10 +263,20 @@ def admin_ticket(ticket_id):
     t, convo = _ticket(ticket_id)
     if not convo:
         return jsonify({"detail": "Ticket not found"}), 404
+    support_queue.heartbeat(g.current_user.id)
     if request.method == "GET":
+        holder = t.assigned_agent_id
+        other = None
+        if (holder and holder != g.current_user.id and support_queue.is_online(holder)
+                and not g.current_user.is_admin):
+            other = support_queue.first_name(g.db.query(models.User).filter(models.User.id == holder).first())
         user = g.db.query(models.User).filter(models.User.id == t.user_id).first()
         return jsonify({"status": t.status, "name": user.full_name if user else "User",
-                        "username": user.username if user else "", "messages": _support_messages(convo.id)})
+                        "username": user.username if user else "", "messages": _support_messages(convo.id),
+                        "handled_by": other, "mine": holder == g.current_user.id})
+    holder = support_queue.claim(g.db, t, g.current_user)
+    if holder:
+        return jsonify({"detail": f"{holder} is handling this chat"}), 409
     fields, error = _read_form("creet/support")
     if error:
         return jsonify({"detail": error}), 422
@@ -277,7 +297,23 @@ def admin_end(ticket_id):
     t, convo = _ticket(ticket_id)
     if not convo:
         return jsonify({"detail": "Ticket not found"}), 404
+    holder = support_queue.claim(g.db, t, g.current_user)
+    if holder:
+        return jsonify({"detail": f"{holder} is handling this chat"}), 409
     _end(convo, "Support closed this chat. CREET AI is here if you need more help.")
+    return jsonify({"success": True})
+
+
+@chat_bp.post("/admin/<int:ticket_id>/release")
+@require_auth
+def admin_release(ticket_id):
+    if not staff_allowed():
+        return jsonify({"detail": "Admin access required"}), 403
+    t, convo = _ticket(ticket_id)
+    if not convo:
+        return jsonify({"detail": "Ticket not found"}), 404
+    if t.assigned_agent_id == g.current_user.id:
+        support_queue.release(g.db, t, g.current_user.id)
     return jsonify({"success": True})
 
 
