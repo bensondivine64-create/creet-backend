@@ -131,3 +131,21 @@ def require_admin(fn):
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+# creet staff roles: staff get only the parts listed in staff.py
+_admin_only = require_admin
+
+
+def require_admin(view):
+    from functools import wraps
+    strict = _admin_only(view)
+
+    @wraps(view)
+    def gate(*args, **kwargs):
+        from staff import staff_ok
+        if staff_ok():
+            return view(*args, **kwargs)
+        return strict(*args, **kwargs)
+
+    return gate

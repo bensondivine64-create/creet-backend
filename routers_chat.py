@@ -248,7 +248,7 @@ def _ticket(ticket_id):
 @chat_bp.route("/admin/<int:ticket_id>", methods=["GET", "POST"])
 @require_auth
 def admin_ticket(ticket_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     t, convo = _ticket(ticket_id)
     if not convo:
@@ -272,7 +272,7 @@ def admin_ticket(ticket_id):
 @chat_bp.post("/admin/<int:ticket_id>/end")
 @require_auth
 def admin_end(ticket_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     t, convo = _ticket(ticket_id)
     if not convo:
@@ -335,3 +335,7 @@ def chat_activity(conv_id):
     if row and row[0] and isinstance(row[1], datetime) and (now - row[1].replace(tzinfo=None)).total_seconds() < 7:
         theirs = row[0]
     return jsonify({"other": theirs})
+
+
+# creet staff roles
+from staff import allowed as staff_allowed  # noqa: E402

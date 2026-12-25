@@ -282,7 +282,7 @@ def convo_pending_category(db, convo):
 @require_auth
 def list_articles():
     from auth import require_admin
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     articles = db.query(models.KnowledgeArticle).order_by(models.KnowledgeArticle.category, models.KnowledgeArticle.title).all()
@@ -298,7 +298,7 @@ def list_articles():
 @support_bp.post("/admin/articles")
 @require_auth
 def create_article():
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     data = request.get_json(force=True) or {}
@@ -317,7 +317,7 @@ def create_article():
 @support_bp.put("/admin/articles/<int:article_id>")
 @require_auth
 def update_article(article_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     article = db.query(models.KnowledgeArticle).filter(models.KnowledgeArticle.id == article_id).first()
@@ -337,7 +337,7 @@ def update_article(article_id):
 @support_bp.delete("/admin/articles/<int:article_id>")
 @require_auth
 def delete_article(article_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     article = db.query(models.KnowledgeArticle).filter(models.KnowledgeArticle.id == article_id).first()
@@ -368,7 +368,7 @@ def _ticket_to_dict(t, user, agent):
 @support_bp.get("/admin/tickets")
 @require_auth
 def list_tickets():
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     status_filter = request.args.get("status")
@@ -388,7 +388,7 @@ def list_tickets():
 @support_bp.get("/admin/tickets/<int:ticket_id>")
 @require_auth
 def get_ticket_detail(ticket_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     t = db.query(models.SupportTicket).filter(models.SupportTicket.id == ticket_id).first()
@@ -417,7 +417,7 @@ def get_ticket_detail(ticket_id):
 @support_bp.put("/admin/tickets/<int:ticket_id>")
 @require_auth
 def update_ticket(ticket_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     t = db.query(models.SupportTicket).filter(models.SupportTicket.id == ticket_id).first()
@@ -441,7 +441,7 @@ def update_ticket(ticket_id):
 @support_bp.post("/admin/tickets/<int:ticket_id>/reply")
 @require_auth
 def agent_reply(ticket_id):
-    if not g.current_user.is_admin:
+    if not staff_allowed():
         return jsonify({"detail": "Admin access required"}), 403
     db = g.db
     t = db.query(models.SupportTicket).filter(models.SupportTicket.id == ticket_id).first()
@@ -464,3 +464,7 @@ def agent_reply(ticket_id):
         db.commit()
 
     return jsonify({"success": True})
+
+
+# creet staff roles
+from staff import allowed as staff_allowed  # noqa: E402

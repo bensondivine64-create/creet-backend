@@ -486,3 +486,5 @@ def get_ai_logs():
 
 
 import routers_admin_extra  # noqa: E402,F401  (online users, insights, posts)
+
+import staff  # noqa: E402,F401
