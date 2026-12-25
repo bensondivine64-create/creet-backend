@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, g, request
 from serializers import user_to_dict, listing_to_dict
 
 import models
+from activity import record
 from auth import require_auth, require_admin
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
@@ -192,8 +193,10 @@ def list_listings_admin():
     rows = query.order_by(models.Listing.created_at.desc()).offset(offset).limit(limit).all()
 
     results = []
+    ids = {row.seller_id for row in rows}
+    sellers = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
     for row in rows:
-        seller = db.query(models.User).filter(models.User.id == row.seller_id).first()
+        seller = sellers.get(row.seller_id)
         if seller:
             results.append(listing_to_dict(row, seller))
 
@@ -208,6 +211,7 @@ def delete_listing_admin(listing_id):
     listing = db.query(models.Listing).filter(models.Listing.id == listing_id).first()
     if not listing:
         return jsonify({"detail": "Listing not found"}), 404
+    record(db, g.current_user.id, "listing_removed", listing.title, listing.seller_id)
     db.delete(listing)
     db.commit()
     return jsonify({"success": True})
@@ -486,5 +490,6 @@ def get_ai_logs():
 
 
 import routers_admin_extra  # noqa: E402,F401  (online users, insights, posts)
+import routers_console  # noqa: E402,F401  (app management console)
 
 import staff  # noqa: E402,F401

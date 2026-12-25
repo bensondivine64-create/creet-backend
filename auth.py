@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 from database import SessionLocal
 import models
+from suspension import is_suspended, suspended_response
 
 load_dotenv()
 
@@ -106,14 +107,8 @@ def require_auth(fn):
                 user.last_active = now
                 db.commit()
 
-            if user.account_status == "suspended":
-                if user.suspension_until and user.suspension_until <= datetime.utcnow():
-                    user.account_status = "active"
-                    user.suspension_type = None
-                    user.suspension_until = None
-                    db.commit()
-                else:
-                    return jsonify({"detail": "Your account has been suspended"}), 403
+            if is_suspended(db, user):
+                return suspended_response(user)
             g.current_user = user
             g.db = db
             return fn(*args, **kwargs)

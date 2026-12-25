@@ -5,6 +5,7 @@ from flask import jsonify, g, request
 from sqlalchemy import func
 
 import models
+from activity import record
 from auth import require_auth, require_admin
 from routers_admin import admin_bp
 
@@ -111,6 +112,7 @@ def admin_delete_post(post_id):
         return jsonify({"detail": "Post not found"}), 404
     db.query(models.PostLike).filter(models.PostLike.post_id == post.id).delete(synchronize_session=False)
     db.query(models.PostComment).filter(models.PostComment.post_id == post.id).delete(synchronize_session=False)
+    record(db, g.current_user.id, "post_removed", post.content, post.author_id)
     db.delete(post)
     db.commit()
     return jsonify({"success": True})

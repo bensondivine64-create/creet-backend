@@ -11,6 +11,7 @@ from serializers import user_to_dict
 from email_util import send_email
 from recaptcha import verify_recaptcha
 from google_auth import verify_google_token
+from suspension import is_suspended, suspended_response
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -159,14 +160,8 @@ def login():
         if not user.email_confirmed:
             return jsonify({"detail": "Account not verified — check your email"}), 403
 
-        if user.account_status == "suspended":
-            if user.suspension_until and user.suspension_until <= datetime.utcnow():
-                user.account_status = "active"
-                user.suspension_type = None
-                user.suspension_until = None
-                db.commit()
-            else:
-                return jsonify({"detail": "Your account has been suspended.", "error_code": "account_suspended"}), 403
+        if is_suspended(db, user):
+            return suspended_response(user)
 
         user.failed_login_attempts = 0
         user.locked_until = None
@@ -215,6 +210,9 @@ def google_login():
             db.commit()
             db.refresh(user)
             is_new_user = True
+
+        if is_suspended(db, user):
+            return suspended_response(user)
 
         token = create_token(user.id, user.role)
         body = user_to_dict(user)
@@ -294,6 +292,9 @@ def verify_otp():
         user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
         if not user:
             return jsonify({"detail": "Account not found"}), 404
+
+        if is_suspended(db, user):
+            return suspended_response(user)
 
         user.email_confirmed = True
         otp.used = True

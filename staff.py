@@ -3,6 +3,7 @@ from flask import g, jsonify, request
 from sqlalchemy import Column, Integer, String, func
 
 import models
+from activity import record
 from auth import require_auth, require_admin
 from routers_admin import admin_bp
 
@@ -22,6 +23,7 @@ RULES = {
         (None, "/api/reports/admin"),
     ],
     "app": [
+        (None, "/api/admin/console"),
         (("GET", "DELETE"), "/api/admin/listings"),
         (("GET", "DELETE"), "/api/admin/posts"),
         (("GET",), "/api/admin/online"),
@@ -71,6 +73,10 @@ def my_staff_role():
     return jsonify({"role": role_of(g.db, g.current_user.id)})
 
 
+def _seen(user):
+    return {"avatar": user.avatar, "last_active": user.last_active.isoformat() + "Z" if user.last_active else None}
+
+
 @admin_bp.get("/staff")
 @require_auth
 @require_admin
@@ -78,7 +84,7 @@ def list_staff():
     _table(g.db)
     rows = (g.db.query(StaffRole, models.User).join(models.User, models.User.id == StaffRole.user_id)
             .order_by(models.User.full_name).all())
-    return jsonify({"staff": [{"username": u.username, "full_name": u.full_name, "role": r.role} for r, u in rows]})
+    return jsonify({"staff": [{"username": u.username, "full_name": u.full_name, "role": r.role, **_seen(u)} for r, u in rows]})
 
 
 @admin_bp.post("/staff")
@@ -104,5 +110,6 @@ def set_staff():
         row.role = role
     else:
         g.db.add(StaffRole(user_id=user.id, role=role))
+    record(g.db, g.current_user.id, "role_given" if role else "role_removed", f"@{user.username} {role}", user.id)
     g.db.commit()
     return jsonify({"success": True})
