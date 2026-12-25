@@ -73,7 +73,11 @@ def record_views():
             db.commit()
         except Exception:  # the same view arrived twice
             db.rollback()
-    return jsonify({"success": True})
+    counts = dict(
+        db.query(PostView.post_id, func.count(PostView.user_id))
+        .filter(PostView.post_id.in_(ids)).group_by(PostView.post_id).all()
+    ) if ids else {}
+    return jsonify({"success": True, "views": counts})
 
 
 @network_bp.get("/posts/<int:post_id>")
