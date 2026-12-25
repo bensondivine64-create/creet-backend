@@ -304,3 +304,34 @@ def start_chat():
         g.db.add(conv)
         g.db.commit()
     return jsonify({"conversation_id": conv.id})
+
+
+# ---------- typing / recording indicator ----------
+with engine.begin() as _c:
+    _c.execute(text("CREATE TABLE IF NOT EXISTS chat_activity (conversation_id INTEGER, user_id INTEGER, "
+                    "kind VARCHAR(12), at TIMESTAMP, PRIMARY KEY (conversation_id, user_id))"))
+
+
+@chat_bp.post("/<int:conv_id>/activity")
+@require_auth
+def chat_activity(conv_id):
+    conv = _conversation(conv_id)
+    if not conv:
+        return jsonify({"detail": "Conversation not found"}), 404
+    me = g.current_user.id
+    other = conv.user_b_id if conv.user_a_id == me else conv.user_a_id
+    data = request.get_json(silent=True) or {}
+    kind = data.get("kind") if data.get("kind") in ("typing", "recording") else ""
+    now = datetime.utcnow()
+    if (kind or data.get("stopped")) and not is_blocked_either_way(g.db, me, other):
+        g.db.execute(text(
+            "INSERT INTO chat_activity (conversation_id, user_id, kind, at) VALUES (:c, :u, :k, :at) "
+            "ON CONFLICT (conversation_id, user_id) DO UPDATE SET kind = :k, at = :at"),
+            {"c": conv_id, "u": me, "k": kind, "at": now})
+        g.db.commit()
+    row = g.db.execute(text("SELECT kind, at FROM chat_activity WHERE conversation_id = :c AND user_id = :u"),
+                       {"c": conv_id, "u": other}).first()
+    theirs = ""
+    if row and row[0] and isinstance(row[1], datetime) and (now - row[1].replace(tzinfo=None)).total_seconds() < 7:
+        theirs = row[0]
+    return jsonify({"other": theirs})
