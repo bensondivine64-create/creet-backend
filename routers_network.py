@@ -73,6 +73,8 @@ def _serialize_posts(db, posts, authors, viewer_id=None):
         a = authors.get(p.author_id)
         if a:
             out.append(_post_to_dict(p, a, counts=(like_counts.get(p.id, 0), comment_counts.get(p.id, 0), p.id in liked)))
+    from routers_social import add_views
+    add_views(db, out)
     return out
 
 
@@ -262,6 +264,8 @@ def delete_post(post_id):
     if post.author_id != me.id:
         return jsonify({"detail": "You don't own this post"}), 403
 
+    db.query(models.PostLike).filter(models.PostLike.post_id == post.id).delete(synchronize_session=False)
+    db.query(models.PostComment).filter(models.PostComment.post_id == post.id).delete(synchronize_session=False)
     db.query(models.PostLike).filter(models.PostLike.post_id == post.id).delete(synchronize_session=False)
     db.query(models.PostComment).filter(models.PostComment.post_id == post.id).delete(synchronize_session=False)
     db.delete(post)
@@ -546,3 +550,6 @@ def search_posts():
     ids = {p.author_id for p in rows}
     authors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
     return jsonify({"posts": _serialize_posts(db, rows, authors, me_id)})
+
+
+import routers_social  # noqa: E402,F401  (views, replies, comment likes)
