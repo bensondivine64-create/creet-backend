@@ -115,16 +115,21 @@ def list_reports_admin():
     total = query.count()
     rows = query.order_by(models.Report.created_at.desc()).offset(offset).limit(limit).all()
 
+    ids = {r.reporter_id for r in rows} | {r.target_id for r in rows if r.target_type == "user"}
+    people = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+    listing_ids = {r.target_id for r in rows if r.target_type == "listing"}
+    listings = {l.id: l for l in db.query(models.Listing).filter(models.Listing.id.in_(listing_ids)).all()} if listing_ids else {}
+
     results = []
     for r in rows:
-        reporter = db.query(models.User).filter(models.User.id == r.reporter_id).first()
+        reporter = people.get(r.reporter_id)
 
         target_label = None
         if r.target_type == "user":
-            target_user = db.query(models.User).filter(models.User.id == r.target_id).first()
+            target_user = people.get(r.target_id)
             target_label = target_user.full_name if target_user else "Deleted user"
         elif r.target_type == "listing":
-            listing = db.query(models.Listing).filter(models.Listing.id == r.target_id).first()
+            listing = listings.get(r.target_id)
             target_label = listing.title if listing else "Deleted listing"
 
         results.append({

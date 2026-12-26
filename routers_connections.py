@@ -116,6 +116,11 @@ def decline_request(connection_id):
     return jsonify({"success": True})
 
 
+def _people(db, ids):
+    ids = set(ids)
+    return {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+
+
 @connections_bp.get("/mine")
 @require_auth
 def list_my_connections():
@@ -131,9 +136,10 @@ def list_my_connections():
         .all()
     )
     connections = []
+    people = _people(db, [c.recipient_id if c.requester_id == me else c.requester_id for c in accepted])
     for c in accepted:
         other_id = c.recipient_id if c.requester_id == me else c.requester_id
-        other = db.query(models.User).filter(models.User.id == other_id).first()
+        other = people.get(other_id)
         if other:
             connections.append({**_user_brief(other), "connection_id": c.id})
 
@@ -143,8 +149,9 @@ def list_my_connections():
         .all()
     )
     pending_received = []
+    askers = _people(db, [c.requester_id for c in incoming])
     for c in incoming:
-        requester = db.query(models.User).filter(models.User.id == c.requester_id).first()
+        requester = askers.get(c.requester_id)
         if requester:
             pending_received.append({**_user_brief(requester), "connection_id": c.id})
 
@@ -181,8 +188,9 @@ def get_connections_feed():
         .all()
     )
     results = []
+    sellers = _people(db, [row.seller_id for row in rows])
     for row in rows:
-        seller = db.query(models.User).filter(models.User.id == row.seller_id).first()
+        seller = sellers.get(row.seller_id)
         if seller:
             results.append(listing_to_dict(row, seller, viewer_country=viewer_country))
 

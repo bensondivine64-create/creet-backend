@@ -1,5 +1,6 @@
 import os
-from sqlalchemy import create_engine
+import time
+from sqlalchemy import create_engine, event, exc
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
@@ -23,7 +24,26 @@ if DATABASE_URL.startswith(("postgres://", "postgresql://")):
     ctx.verify_mode = ssl.CERT_NONE  # encrypted, certificate not verified
     connect_args = {"ssl_context": ctx}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True, pool_recycle=280, pool_size=5, max_overflow=3, pool_timeout=20)
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_recycle=280, pool_size=6, max_overflow=6, pool_timeout=20)
+
+
+@event.listens_for(engine, "checkin")
+def _rested(dbapi_connection, record):
+    record.info["rested_at"] = time.time()
+
+
+@event.listens_for(engine, "checkout")
+def _check_if_rested(dbapi_connection, record, proxy):
+    """A test query on every request costs a full trip to the database, so only test after a rest."""
+    if time.time() - record.info.get("rested_at", time.time()) < 30:
+        return
+    try:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("SELECT 1")
+        cursor.close()
+        dbapi_connection.rollback()
+    except Exception as e:
+        raise exc.DisconnectionError() from e  # the pool opens a fresh one
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

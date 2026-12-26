@@ -1,33 +1,31 @@
-"""Simple Redis (Upstash) caching helper. Fails silently if Redis is
-unreachable so caching is always best-effort and never breaks a request."""
+"""Small in-memory cache. The server runs one worker, so reading it costs no network trip."""
 import json
-from upstash_redis import Redis
+import threading
+import time
 
-_redis = Redis(
-    url="https://natural-pug-280797.upstash.io",
-    token="gQAAAAAABEjdAAIgcDEzNjFlYTEzNDIyYmY0Nzg3OWQzYTZkNzUwZTdkYWYzOQ",
-)
+MAX_ITEMS = 2000
+_items = {}  # key -> (expires_at, json text)
+_lock = threading.Lock()
 
 
 def cache_get(key):
-    try:
-        raw = _redis.get(key)
-        if raw is None:
-            return None
-        return json.loads(raw)
-    except Exception:
+    item = _items.get(key)
+    if not item or item[0] < time.time():
         return None
+    return json.loads(item[1])
 
 
 def cache_set(key, value, ttl_seconds=60):
     try:
-        _redis.set(key, json.dumps(value), ex=ttl_seconds)
-    except Exception:
-        pass
+        raw = json.dumps(value)
+    except (TypeError, ValueError):
+        return
+    with _lock:
+        if len(_items) >= MAX_ITEMS:
+            _items.clear()
+        _items[key] = (time.time() + ttl_seconds, raw)
 
 
 def cache_delete(key):
-    try:
-        _redis.delete(key)
-    except Exception:
-        pass
+    with _lock:
+        _items.pop(key, None)

@@ -479,9 +479,11 @@ def get_post_comments(post_id):
             .order_by(models.PostComment.created_at.asc())
             .all()
         )
+        ids = {c.author_id for c in rows}
+        authors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
         results = []
         for c in rows:
-            author = db.query(models.User).filter(models.User.id == c.author_id).first()
+            author = authors.get(c.author_id)
             if author:
                 results.append(_comment_to_dict(c, author))
         return jsonify({"comments": results})

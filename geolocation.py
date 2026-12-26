@@ -1,3 +1,4 @@
+import threading
 import time
 
 import requests
@@ -49,9 +50,30 @@ def get_country_for_ip(ip):
         return None
 
 
+# Render sits behind Cloudflare, which can tell us the country for free
+COUNTRY_CODES = {
+    "NG": "Nigeria", "US": "United States", "GB": "United Kingdom", "GH": "Ghana", "KE": "Kenya",
+    "ZA": "South Africa", "CA": "Canada", "DE": "Germany", "FR": "France", "IN": "India",
+}
+_looking = {}  # ip -> thread already asking
+
+
 def get_client_country():
     try:
-        return get_country_for_ip(get_client_ip())
+        known = COUNTRY_CODES.get(request.headers.get("CF-IPCountry", ""))
+        if known:
+            return known
+        ip = get_client_ip()
+        if ip in _ip_country_cache:
+            return _ip_country_cache[ip]
+        thread = _looking.get(ip)
+        if not thread or not thread.is_alive():
+            thread = _looking[ip] = threading.Thread(target=get_country_for_ip, args=(ip,), daemon=True)
+            thread.start()
+        thread.join(0.3)  # wait a moment at most; the answer is kept for next time
+        if len(_looking) > 500:
+            _looking.clear()
+        return _ip_country_cache.get(ip)
     except Exception:
         return None
 

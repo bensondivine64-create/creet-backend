@@ -68,6 +68,19 @@ from routers_chat import chat_bp
 app.register_blueprint(chat_bp)
 
 
+@app.get("/api/health/speed")
+def health_speed():
+    """How long one trip from this server to the database takes."""
+    import time
+    from sqlalchemy import text
+    with engine.connect() as c:
+        c.execute(text("SELECT 1"))  # open the connection first
+        start = time.time()
+        for _ in range(3):
+            c.execute(text("SELECT 1"))
+        return {"database_ms": round((time.time() - start) / 3 * 1000)}
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
