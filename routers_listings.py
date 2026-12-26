@@ -9,6 +9,7 @@ from serializers import listing_to_dict
 from geolocation import get_client_country, currency_for_country
 from cache import cache_get, cache_set
 from sqlalchemy import func
+from smart_search import rank
 
 listings_bp = Blueprint("listings", __name__, url_prefix="/api/listings")
 
@@ -16,48 +17,100 @@ ROLE_FOR_KIND = {"gig": "freelancer", "product": "vendor", "request": "buyer", "
 EDITABLE_KINDS = {"product", "request", "gig", "hiring"}
 
 
+SEARCH_KINDS = ("gig", "product", "request")
+
+
+def _live_listings(db, kind, category, viewer_country):
+    """The query for listings a visitor may see in one tab."""
+    cutoff = datetime.utcnow() - timedelta(days=6)
+    # Requests tab shows both plain requests and recruiter hiring posts,
+    # mixed together (hiring posts are visually tagged on the frontend).
+    kind_filter = models.Listing.kind.in_(["request", "hiring"]) if kind == "request" else models.Listing.kind == kind
+    query = db.query(models.Listing).filter(
+        kind_filter, models.Listing.status == "active"
+    )
+    query = query.filter(
+        (models.Listing.sold_at.is_(None)) | (models.Listing.sold_at > cutoff)
+    )
+    if category:
+        query = query.filter(models.Listing.category == category)
+
+    # Country filtering applies only to Products. Gigs (freelancers) and
+    # Requests (buyers) stay fully global regardless of viewer location.
+    if kind == "product" and viewer_country:
+        query = query.join(models.User, models.User.id == models.Listing.seller_id).filter(
+            models.User.country == viewer_country
+        )
+    return query
+
+
+def _search_index(db, kind, category, viewer_country):
+    """The searchable text of the newest listings in a tab, kept for a short while."""
+    key = f"searchindex:{kind}:{category}:{viewer_country or ''}"
+    index = cache_get(key)
+    if index is not None:
+        return index
+    rows = (
+        _live_listings(db, kind, category, viewer_country)
+        .with_entities(
+            models.Listing.id, models.Listing.seller_id, models.Listing.title,
+            models.Listing.description, models.Listing.category, models.Listing.price,
+        )
+        .order_by(models.Listing.created_at.desc())
+        .limit(800)
+        .all()
+    )
+    seller_ids = {r.seller_id for r in rows}
+    names = {}
+    if seller_ids:
+        for u in db.query(models.User.id, models.User.full_name, models.User.username).filter(models.User.id.in_(seller_ids)).all():
+            names[u.id] = f"{u.full_name or ''} {u.username or ''}"
+    index = [
+        {
+            "id": r.id, "title": r.title, "category": r.category, "price": float(r.price or 0),
+            "description": (r.description or "")[:600], "seller": names.get(r.seller_id, ""),
+        }
+        for r in rows
+    ]
+    cache_set(key, index, ttl_seconds=45)
+    return index
+
+
 @listings_bp.get("")
 def get_listings():
     kind = request.args.get("type", "gig")
-    search = request.args.get("search", "")
+    search = request.args.get("search", "").strip()[:80]
     category = request.args.get("category", "")
     limit = int(request.args.get("limit", 40))
     offset = int(request.args.get("offset", 0))
 
     viewer_country = get_client_country()
 
-    cache_key = f"listings:{kind}:{search}:{category}:{limit}:{offset}:{viewer_country or ''}"
+    cache_key = f"listings:{kind}:{search.lower()}:{category}:{limit}:{offset}:{viewer_country or ''}"
     cached = cache_get(cache_key)
     if cached is not None:
         return jsonify(cached)
 
     db = SessionLocal()
     try:
-        cutoff = datetime.utcnow() - timedelta(days=6)
-        # Requests tab shows both plain requests and recruiter hiring posts,
-        # mixed together (hiring posts are visually tagged on the frontend).
-        kind_filter = models.Listing.kind.in_(["request", "hiring"]) if kind == "request" else models.Listing.kind == kind
-        query = db.query(models.Listing).filter(
-            kind_filter, models.Listing.status == "active"
-        )
-        query = query.filter(
-            (models.Listing.sold_at.is_(None)) | (models.Listing.sold_at > cutoff)
-        )
+        elsewhere = {}
         if search:
-            like = f"%{search}%"
-            query = query.filter(models.Listing.title.ilike(like))
-        if category:
-            query = query.filter(models.Listing.category == category)
-
-        # Country filtering applies only to Products. Gigs (freelancers) and
-        # Requests (buyers) stay fully global regardless of viewer location.
-        if kind == "product" and viewer_country:
-            query = query.join(models.User, models.User.id == models.Listing.seller_id).filter(
-                models.User.country == viewer_country
-            )
-
-        total = query.count()
-        rows = query.order_by(models.Listing.created_at.desc()).offset(offset).limit(limit).all()
+            ids = rank(_search_index(db, kind, category, viewer_country), search)
+            total = len(ids)
+            page = ids[offset:offset + limit]
+            found = {r.id: r for r in db.query(models.Listing).filter(models.Listing.id.in_(page), models.Listing.status == "active").all()} if page else {}
+            rows = [found[i] for i in page if i in found]
+            if not ids:
+                # Nothing in this tab: say where else there are matches.
+                for other in SEARCH_KINDS:
+                    if other != kind:
+                        count = len(rank(_search_index(db, other, "", viewer_country), search))
+                        if count:
+                            elsewhere[other] = count
+        else:
+            query = _live_listings(db, kind, category, viewer_country)
+            total = query.count()
+            rows = query.order_by(models.Listing.created_at.desc()).offset(offset).limit(limit).all()
 
         seller_ids = {r.seller_id for r in rows}
         sellers = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(seller_ids)).all()} if seller_ids else {}
@@ -67,7 +120,7 @@ def get_listings():
             if seller:
                 results.append(listing_to_dict(row, seller, viewer_country=viewer_country))
 
-        payload = {"listings": results, "total": total}
+        payload = {"listings": results, "total": total, "elsewhere": elsewhere}
         cache_set(cache_key, payload, ttl_seconds=45)
         return jsonify(payload)
     finally:
