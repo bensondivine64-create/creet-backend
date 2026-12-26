@@ -110,12 +110,17 @@ def score_item(item_words, query_words):
     return matched, total
 
 
-def rank(index, query):
+def rank(index, query, prices=True):
     """index: list of dicts with id, price, title, category, seller, description (newest first).
     Returns matching ids, best first."""
-    query_words, low, high = parse_query(query)
+    if prices:
+        query_words, low, high = parse_query(query)
+    else:
+        low = high = None
+        found = words(query)
+        query_words = ([w for w in found if w not in STOP] or found)[:8]
     pool = [i for i in index
-            if (low is None or i["price"] >= low) and (high is None or i["price"] <= high)]
+            if (low is None or i.get("price", 0) >= low) and (high is None or i.get("price", 0) <= high)]
     if not query_words:
         return [i["id"] for i in pool]
     scored = []

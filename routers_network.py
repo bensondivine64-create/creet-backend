@@ -10,6 +10,8 @@ from auth import require_auth
 from serializers import is_badge_verified
 from routers_blocks import is_blocked_either_way
 from cloud_storage import upload_image, upload_video, upload_file
+from cache import cache_get, cache_set
+from smart_search import rank
 
 network_bp = Blueprint("network", __name__, url_prefix="/api")
 
@@ -538,19 +540,42 @@ def get_user_posts(username):
         db.close()
 
 
+def _post_index(db):
+    """The searchable text of the newest posts, kept for a short while."""
+    index = cache_get("searchindex:posts")
+    if index is not None:
+        return index
+    rows = (db.query(models.Post.id, models.Post.author_id, models.Post.content)
+            .order_by(models.Post.created_at.desc()).limit(1000).all())
+    ids = {r.author_id for r in rows}
+    names = {}
+    if ids:
+        for u in db.query(models.User.id, models.User.full_name, models.User.username).filter(models.User.id.in_(ids)).all():
+            names[u.id] = f"{u.full_name or ''} {u.username or ''}"
+    index = [{"id": r.id, "author": r.author_id, "title": (r.content or "")[:600], "seller": names.get(r.author_id, "")}
+             for r in rows]
+    cache_set("searchindex:posts", index, ttl_seconds=30)
+    return index
+
+
 @network_bp.get("/posts/search")
 @require_auth
 def search_posts():
+    from sqlalchemy import or_
     db = g.db
     me_id = g.current_user.id
     q = (request.args.get("q") or "").strip()[:60]
     if len(q) < 2:
         return jsonify({"posts": []})
-    rows = (db.query(models.Post).filter(models.Post.content.ilike(f"%{q}%"))
-            .order_by(models.Post.created_at.desc()).limit(40).all())
-    rows = [p for p in rows if not is_blocked_either_way(db, me_id, p.author_id)][:15]
-    ids = {p.author_id for p in rows}
-    authors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+    blocked = set()
+    for block in db.query(models.Block).filter(or_(models.Block.blocker_id == me_id, models.Block.blocked_id == me_id)).all():
+        blocked.add(block.blocked_id if block.blocker_id == me_id else block.blocker_id)
+    index = [p for p in _post_index(db) if p["author"] not in blocked]
+    ids = rank(index, q, prices=False)[:40]
+    found = {p.id: p for p in db.query(models.Post).filter(models.Post.id.in_(ids)).all()} if ids else {}
+    rows = [found[i] for i in ids if i in found]
+    author_ids = {p.author_id for p in rows}
+    authors = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(author_ids)).all()} if author_ids else {}
     return jsonify({"posts": _serialize_posts(db, rows, authors, me_id)})
 
 
