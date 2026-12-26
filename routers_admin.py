@@ -494,3 +494,4 @@ import routers_console  # noqa: E402,F401  (app management console)
 
 import staff  # noqa: E402,F401
 import routers_community  # noqa: E402,F401  (community manager)
+import routers_team_inbox  # noqa: E402,F401  (feedback, notes to admins, polls)

@@ -73,12 +73,18 @@ def _live(db):
 @community_bp.get("")
 @require_auth
 def community_now():
-    return jsonify(_live(g.db))
+    from routers_team_inbox import live_poll
+    return jsonify(dict(_live(g.db), poll=live_poll(g.db, g.current_user.id)))
 
 
 def _count_by_author(db, model, since):
     return dict(db.query(model.author_id, func.count(model.id))
                 .filter(model.created_at >= since).group_by(model.author_id).all())
+
+
+def _poll_now(db):
+    from routers_team_inbox import live_poll
+    return live_poll(db, g.current_user.id)
 
 
 @admin_bp.get("/community/overview")
@@ -124,7 +130,7 @@ def community_overview():
                          "author": _person(people[p.author_id])} for p in quiet if p.author_id in people],
         "top_members": [dict(_person(people[i]), posts=posts.get(i, 0), comments=comments.get(i, 0))
                         for i in best if i in people],
-        "live": _live(db),
+        "live": dict(_live(db), poll=_poll_now(db)),
         "welcome_message": WELCOME,
     })
 
