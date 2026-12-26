@@ -22,7 +22,8 @@ if DATABASE_URL.startswith(("postgres://", "postgresql://")):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # encrypted, certificate not verified
-    connect_args = {"ssl_context": ctx}
+    # without a time limit a dropped connection can leave a request waiting for ever
+    connect_args = {"ssl_context": ctx, "timeout": 30}
 
 engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_recycle=280, pool_size=6, max_overflow=6, pool_timeout=20)
 
