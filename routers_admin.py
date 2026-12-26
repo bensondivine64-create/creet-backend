@@ -493,3 +493,4 @@ import routers_admin_extra  # noqa: E402,F401  (online users, insights, posts)
 import routers_console  # noqa: E402,F401  (app management console)
 
 import staff  # noqa: E402,F401
+import routers_community  # noqa: E402,F401  (community manager)

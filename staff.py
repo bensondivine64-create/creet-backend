@@ -1,4 +1,4 @@
-"""Two staff roles: customer support and app management. Only full admins give them."""
+"""Staff roles: customer support, app management and community manager. Only full admins give them."""
 from flask import g, jsonify, request
 from sqlalchemy import Column, Integer, String, func
 
@@ -24,6 +24,7 @@ RULES = {
     ],
     "app": [
         (None, "/api/admin/console"),
+        (None, "/api/admin/community"),
         (("GET", "DELETE"), "/api/admin/listings"),
         (("GET", "DELETE"), "/api/admin/posts"),
         (("GET",), "/api/admin/online"),
@@ -32,6 +33,13 @@ RULES = {
         (None, "/api/branding/announce"),
         (None, "/api/branding/logo"),
         (("GET",), "/api/branding/platform"),
+    ],
+    # engagement and moderation only: no emails, badges or suspensions
+    "community": [
+        (None, "/api/admin/community"),
+        (("GET", "DELETE"), "/api/admin/console/comments"),
+        (("GET", "DELETE"), "/api/admin/posts"),
+        (None, "/api/reports/admin"),
     ],
 }
 
@@ -94,7 +102,7 @@ def set_staff():
     data = request.get_json(silent=True) or {}
     username = str(data.get("username", "")).strip().lstrip("@").lower()
     role = str(data.get("role", ""))
-    if role not in ("", "support", "app"):
+    if role not in ("", "support", "app", "community"):
         return jsonify({"detail": "Unknown role"}), 422
     user = g.db.query(models.User).filter(func.lower(models.User.username) == username).first()
     if not user:

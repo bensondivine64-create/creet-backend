@@ -329,6 +329,16 @@ def resend_otp():
         db.close()
 
 
+_reset_wrong = {}  # email -> times of wrong reset codes
+_reset_sent = {}   # email -> when the last code was emailed
+
+
+def _recent_wrong(email):
+    cutoff = datetime.utcnow() - timedelta(minutes=15)
+    _reset_wrong[email] = [t for t in _reset_wrong.get(email, []) if t > cutoff]
+    return len(_reset_wrong[email])
+
+
 @auth_bp.post("/forgot-password")
 def forgot_password():
     data = request.get_json(force=True) or {}
@@ -337,7 +347,9 @@ def forgot_password():
     db = SessionLocal()
     try:
         user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()
-        if user:
+        last = _reset_sent.get(email)
+        if user and not (last and datetime.utcnow() - last < timedelta(seconds=60)):
+            _reset_sent[email] = datetime.utcnow()
             code = generate_otp()
             otp = models.OtpCode(
                 email=email,
@@ -363,6 +375,9 @@ def reset_password():
     if len(new_password) < 8:
         return jsonify({"detail": "Password must be at least 8 characters"}), 422
 
+    if _recent_wrong(email) >= 6:
+        return jsonify({"detail": "Too many wrong codes. Try again in 15 minutes."}), 429
+
     db = SessionLocal()
     try:
         otp = (
@@ -377,6 +392,7 @@ def reset_password():
             .first()
         )
         if not otp:
+            _reset_wrong.setdefault(email, []).append(datetime.utcnow())
             return jsonify({"detail": "Invalid or expired code"}), 400
 
         user = db.query(models.User).filter(func.lower(models.User.email) == str(email or "").strip().lower()).first()

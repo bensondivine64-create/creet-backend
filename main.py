@@ -66,6 +66,8 @@ from routers_email import email_bp
 app.register_blueprint(email_bp)
 from routers_chat import chat_bp
 app.register_blueprint(chat_bp)
+from routers_community import community_bp
+app.register_blueprint(community_bp)
 
 
 @app.get("/api/health/speed")
