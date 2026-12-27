@@ -1,6 +1,7 @@
 from sqlalchemy import func
 import os
 import secrets
+import time
 from datetime import datetime, timedelta, date
 from flask import Blueprint, request, jsonify, g, make_response
 
@@ -47,8 +48,33 @@ def is_primary_admin_email(email: str) -> bool:
     return bool(primary_admin_email) and email == primary_admin_email
 
 
+_checks = {}  # email -> recent signup checks
+
+
+@auth_bp.post("/signup-check")
+def signup_check():
+    """For a phone that lost the reply to a signup: was the account made?"""
+    data = request.get_json(force=True) or {}
+    email = str(data.get("email", "")).strip().lower()
+    cutoff = datetime.utcnow() - timedelta(minutes=15)
+    recent = [t for t in _checks.get(email, []) if t > cutoff]
+    if len(recent) >= 12:
+        return jsonify({"created": False})
+    _checks[email] = recent + [datetime.utcnow()]
+
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter(func.lower(models.User.email) == email).first()
+        # only for the person who knows the password, and only before the account is verified
+        created = bool(user and not user.email_confirmed and verify_password(str(data.get("password", "")), user.password_hash))
+        return jsonify({"created": created})
+    finally:
+        db.close()
+
+
 @auth_bp.post("/signup")
 def signup():
+    started = time.time()
     data = request.get_json(force=True) or {}
     username = data.get("username", "").strip()
     email = data.get("email", "").strip().lower()
@@ -60,7 +86,9 @@ def signup():
     date_of_birth_str = data.get("date_of_birth", "")
     recaptcha_token = data.get("recaptcha_token")
 
-    if not verify_recaptcha(recaptcha_token):
+    human = verify_recaptcha(recaptcha_token)
+    print(f"[SIGNUP] recaptcha {time.time() - started:.1f}s", flush=True)
+    if not human:
         return jsonify({"detail": "reCAPTCHA verification failed"}), 400
     if len(username) < 3:
         return jsonify({"detail": "Username must be at least 3 characters"}), 422
@@ -126,6 +154,7 @@ def signup():
             db.commit()
             send_email(email, "Verify your CREET account", f"Your verification code is: {code}")
 
+        print(f"[SIGNUP] finished in {time.time() - started:.1f}s", flush=True)
         return jsonify({"success": True, "message": "Check your email to verify your account.", "email": email})
     finally:
         db.close()
