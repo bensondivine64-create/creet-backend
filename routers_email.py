@@ -43,7 +43,7 @@ EmailQueue.__table__.create(bind=engine, checkfirst=True)
 def _recipients(db, role):
     query = db.query(models.User).filter(
         models.User.account_status == "active",
-        models.User.is_verified == True,  # noqa: E712
+        models.User.email_confirmed == True,  # noqa: E712  (not the blue badge)
         models.User.notify_announcements.isnot(False),  # never chosen counts as on
     )
     if role in {"buyer", "freelancer", "vendor"}:
@@ -128,7 +128,7 @@ def overview():
         "sending": _sending.locked(),
         "reach": {
             "all": db.query(models.User).count(),
-            "unverified": db.query(models.User).filter(models.User.is_verified.isnot(True)).count(),
+            "unverified": db.query(models.User).filter(models.User.email_confirmed.isnot(True)).count(),
             "off": db.query(models.User).filter(models.User.notify_announcements.is_(False)).count(),
         },
         "audience": {r: _recipients(db, r).count() for r in ["", "buyer", "freelancer", "vendor"]},
