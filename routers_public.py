@@ -82,3 +82,35 @@ def set_visibility():
         g.db.add(PostSearchOptOut(user_id=g.current_user.id))
     g.db.commit()
     return jsonify({"visible": visible})
+
+
+@public_bp.get("/index")
+def public_index():
+    """Every person and live listing, so search engines can find all of them."""
+    db = SessionLocal()
+    try:
+        people = (
+            db.query(models.User.username, models.User.full_name, models.User.role, models.User.location)
+            .filter(
+                models.User.account_status == "active",
+                models.User.email_confirmed == True,  # noqa: E712
+                models.User.profile_completed == True,  # noqa: E712
+            )
+            .order_by(models.User.full_name)
+            .limit(20000)
+            .all()
+        )
+        listings = (
+            db.query(models.Listing.id, models.Listing.created_at)
+            .join(models.User, models.User.id == models.Listing.seller_id)
+            .filter(models.Listing.status == "active", models.User.account_status == "active")
+            .order_by(models.Listing.created_at.desc())
+            .limit(20000)
+            .all()
+        )
+        return jsonify({
+            "people": [{"username": u, "full_name": n, "role": r, "location": loc} for u, n, r, loc in people],
+            "listings": [{"id": i, "created_at": c.isoformat() + "Z" if c else None} for i, c in listings],
+        })
+    finally:
+        db.close()
